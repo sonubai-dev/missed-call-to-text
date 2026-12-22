@@ -196,16 +196,20 @@ def test_rule_9_proguard_r8():
     with open(PROGUARD_PATH, "r", encoding="utf-8") as f:
         pg_content = f.read()
 
+    gradle_path = os.path.join(ROOT_DIR, "app", "build.gradle.kts")
+    with open(gradle_path, "r", encoding="utf-8") as f:
+        gradle_content = f.read()
+
     has_log_strip = "-assumenosideeffects class android.util.Log" in pg_content
     has_sec_keep = "com.misscall.assistant.security" in pg_content
-    has_razorpay_keep = "com.razorpay" in pg_content
+    has_minify_enabled = "isMinifyEnabled = true" in gradle_content
 
     print(f"  • Release log stripping (-assumenosideeffects android.util.Log) ... {'Configured' if has_log_strip else 'Missing'}")
     print(f"  • Security suite rule preservation ... {'Configured' if has_sec_keep else 'Missing'}")
-    print(f"  • Razorpay SDK rules ... {'Configured' if has_razorpay_keep else 'Missing'}")
+    print(f"  • R8 release minification (isMinifyEnabled = true) ... {'Enabled' if has_minify_enabled else 'Missing'}")
 
-    passed = has_log_strip and has_sec_keep and has_razorpay_keep
-    return print_result(9, passed, "ProGuard / R8 rules strip release logs and protect cryptographic interfaces.")
+    passed = has_log_strip and has_sec_keep and has_minify_enabled
+    return print_result(9, passed, "ProGuard / R8 rules strip release logs and enable release code shrinking.")
 
 def test_rule_10_token_scrubbing():
     print_test_header(10, "SEC-10-TOKEN-SCRUB (Memory Token Scrubbing & Zero Plaintext Keystore Guard)")

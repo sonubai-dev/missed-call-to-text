@@ -1,6 +1,8 @@
 package com.misscall.assistant.telephony;
 
+import android.Manifest;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.os.Build;
 import android.telephony.SmsManager;
 import android.telephony.SubscriptionInfo;
@@ -15,24 +17,31 @@ import java.util.List;
 public class SmsManagerHelper {
     private static final String TAG = "SmsManagerHelper";
 
-    public static void sendSms(Context context, String destinationAddress, String message, int preferredSimSlot) {
+    public static boolean sendSms(Context context, String destinationAddress, String message, int preferredSimSlot) {
+        if (context == null) return false;
+
+        if (context.checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
+            Log.w(TAG, "SMS dispatch aborted: SEND_SMS permission not granted.");
+            return false;
+        }
+
         if (!com.misscall.assistant.data.SubscriptionClient.isEntitled(context)) {
-            Log.w(TAG, "SMS dispatch blocked: Active subscription or 14-day trial is required.");
-            return;
+            Log.w(TAG, "SMS dispatch blocked: Active entitlement is required.");
+            return false;
         }
 
         // Rule 7: Sanitize and validate recipient phone number
         final String cleanDestination = AndroidSecurityManager.sanitizeAndValidatePhoneNumber(destinationAddress);
         if (cleanDestination == null) {
             Log.e(TAG, "SEC-07: Aborted SMS send: Invalid or blocked destination address: " + destinationAddress);
-            return;
+            return false;
         }
 
         // Rule 7B: Sanitize SMS content
         final String safeMessage = AndroidSecurityManager.sanitizeMessageContent(message);
         if (safeMessage.isEmpty()) {
             Log.w(TAG, "SEC-07: Aborted SMS send: Message content is empty after sanitization.");
-            return;
+            return false;
         }
 
         try {
@@ -81,9 +90,11 @@ public class SmsManagerHelper {
                 }
                 // Record rate limit consumption
                 AndroidSecurityManager.recordSmsDispatched(cleanDestination);
+                return true;
             }
         } catch (Exception e) {
             Log.e(TAG, "Failed to send SMS to " + cleanDestination, e);
         }
+        return false;
     }
 }

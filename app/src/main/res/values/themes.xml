@@ -1,9 +1,9 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <style name="Theme.MissCallAssistant" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:statusBarColor">#FFFFFF</item>
         <item name="android:windowLightStatusBar">true</item>
-        <item name="android:navigationBarColor">#F8FAFC</item>
-        <item name="android:windowLightNavigationBar">true</item>
-        <item name="android:colorBackground">#F8FAFC</item>
+        <item name="android:navigationBarColor">#F4F9F6</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
+        <item name="android:colorBackground">#F4F9F6</item>
     </style>
 </resources>

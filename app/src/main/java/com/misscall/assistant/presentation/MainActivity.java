@@ -19,6 +19,7 @@ import android.telephony.SubscriptionManager;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
@@ -30,13 +31,14 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.misscall.assistant.BuildConfig;
 import com.misscall.assistant.data.ActivityLogger;
-import com.misscall.assistant.data.SubscriptionClient;
 import com.misscall.assistant.security.AndroidSecurityManager;
 import com.misscall.assistant.telephony.PendingSmsScheduler;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Modern Electric Blue 3-Tab UI for MissCall Assistant.
@@ -61,24 +63,25 @@ import java.util.List;
 public class MainActivity extends Activity {
     private static final int PERMISSION_REQ_CODE = 2026;
 
-    // Modern Electric Blue Palette Tokens
-    private static final int COLOR_BG = Color.parseColor("#F8FAFC");
+    // VistaroAI Mint & Deep Forest Palette Tokens
+    private static final int COLOR_BG = Color.parseColor("#F4F9F6");
     private static final int COLOR_CARD = Color.parseColor("#FFFFFF");
-    private static final int COLOR_CARD_BORDER = Color.parseColor("#E2E8F0");
-    private static final int COLOR_PRIMARY = Color.parseColor("#2563EB");
-    private static final int COLOR_PRIMARY_DARK = Color.parseColor("#1D4ED8");
-    private static final int COLOR_SKY = Color.parseColor("#0284C7");
+    private static final int COLOR_CARD_BORDER = Color.parseColor("#D9EAE2");
+    private static final int COLOR_PRIMARY = Color.parseColor("#10B981");
+    private static final int COLOR_PRIMARY_DARK = Color.parseColor("#062C22");
+    private static final int COLOR_SKY = Color.parseColor("#00E676");
     private static final int COLOR_SUCCESS = Color.parseColor("#10B981");
     private static final int COLOR_WARNING = Color.parseColor("#F59E0B");
     private static final int COLOR_DANGER = Color.parseColor("#EF4444");
-    private static final int COLOR_TEXT_PRIMARY = Color.parseColor("#0F172A");
-    private static final int COLOR_TEXT_SECONDARY = Color.parseColor("#475569");
-    private static final int COLOR_TEXT_MUTED = Color.parseColor("#94A3B8");
+    private static final int COLOR_TEXT_PRIMARY = Color.parseColor("#031A14");
+    private static final int COLOR_TEXT_SECONDARY = Color.parseColor("#365549");
+    private static final int COLOR_TEXT_MUTED = Color.parseColor("#4A6B5E");
 
     private SharedPreferences prefs;
 
     // Navigation State: 0=Home, 1=Activity, 2=Settings
     private int currentTab = 0;
+    private boolean disclosureDismissedThisSession = false;
     private Button btnNavHome;
     private Button btnNavActivity;
     private Button btnNavSettings;
@@ -141,9 +144,6 @@ public class MainActivity extends Activity {
                 .apply();
         }
 
-        // Silent background device registration (never blocks UI or reports user error)
-        SubscriptionClient.authenticateDevice(this, null);
-
         // Build Modern Root Container
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -152,6 +152,20 @@ public class MainActivity extends Activity {
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
         ));
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                android.graphics.Insets sysBars = insets.getInsets(WindowInsets.Type.systemBars());
+                v.setPadding(sysBars.left, sysBars.top, sysBars.right, sysBars.bottom);
+            } else {
+                v.setPadding(
+                    insets.getSystemWindowInsetLeft(),
+                    insets.getSystemWindowInsetTop(),
+                    insets.getSystemWindowInsetRight(),
+                    insets.getSystemWindowInsetBottom()
+                );
+            }
+            return insets;
+        });
 
         // 1. Top Header with Live Active Badge
         root.addView(createTopHeader());
@@ -191,9 +205,9 @@ public class MainActivity extends Activity {
         updateDiagnosticsUI();
         updateStatusHeader();
 
-        // Check if permissions need to be requested on launch
-        if (!checkAllPermissionsGranted()) {
-            requestPermissionsOrSettings();
+        // Check if permissions need to be requested on launch (always show Prominent Disclosure first)
+        if (!checkAllPermissionsGranted() && !disclosureDismissedThisSession) {
+            showProminentDisclosureDialog(false);
         }
     }
 
@@ -217,7 +231,7 @@ public class MainActivity extends Activity {
 
         GradientDrawable headerBg = new GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            new int[]{Color.parseColor("#EFF6FF"), Color.parseColor("#F8FAFC")}
+            new int[]{Color.parseColor("#E6F9EE"), Color.parseColor("#F4F9F6")}
         );
         header.setBackground(headerBg);
 
@@ -246,7 +260,7 @@ public class MainActivity extends Activity {
         textLayout.setLayoutParams(textParams);
 
         TextView tvTitle = new TextView(this);
-        tvTitle.setText("MissCall Assistant");
+        tvTitle.setText("MissCall Assistant by VistaroAI");
         tvTitle.setTextSize(18);
         tvTitle.setTypeface(null, Typeface.BOLD);
         tvTitle.setTextColor(COLOR_TEXT_PRIMARY);
@@ -406,9 +420,9 @@ public class MainActivity extends Activity {
         tvSmsPreviewContent.setTextColor(COLOR_TEXT_PRIMARY);
         tvSmsPreviewContent.setPadding(20, 16, 20, 16);
         GradientDrawable previewBg = new GradientDrawable();
-        previewBg.setColor(Color.parseColor("#EFF6FF"));
+        previewBg.setColor(Color.parseColor("#F4FBF7"));
         previewBg.setCornerRadius(14);
-        previewBg.setStroke(2, Color.parseColor("#BFDBFE"));
+        previewBg.setStroke(2, Color.parseColor("#A7F3D0"));
         tvSmsPreviewContent.setBackground(previewBg);
         cardTemplate.addView(tvSmsPreviewContent);
 
@@ -432,7 +446,7 @@ public class MainActivity extends Activity {
         tvSimDesc.setPadding(0, 0, 0, 12);
         cardSim.addView(tvSimDesc);
 
-        Button btnTestSim = createButton("▶ Test Missed Call Simulation", COLOR_SKY, Color.WHITE);
+        Button btnTestSim = createButton("▶ Test Missed Call Simulation", COLOR_PRIMARY_DARK, Color.WHITE);
         btnTestSim.setOnClickListener(v -> runSafeTestSimulation());
         cardSim.addView(btnTestSim);
 
@@ -561,6 +575,9 @@ public class MainActivity extends Activity {
             if ("SMS_SENT".equals(item.type)) {
                 badgeColor = COLOR_SUCCESS;
                 badgeText = "✓ SMS Sent";
+            } else if ("SMS_FAILED".equals(item.type)) {
+                badgeColor = COLOR_DANGER;
+                badgeText = "✕ SMS Failed";
             } else if ("SMS_CANCELLED".equals(item.type)) {
                 badgeColor = COLOR_WARNING;
                 badgeText = "✕ Cancelled";
@@ -689,7 +706,7 @@ public class MainActivity extends Activity {
         cardHealth.addView(tvDiagnosticsDetails);
 
         btnGrantPermissions = createButton("Grant Missing Permissions", COLOR_TEXT_PRIMARY, Color.WHITE);
-        btnGrantPermissions.setOnClickListener(v -> requestPermissionsOrSettings());
+        btnGrantPermissions.setOnClickListener(v -> showProminentDisclosureDialog(true));
         cardHealth.addView(btnGrantPermissions);
 
         tab.addView(cardHealth);
@@ -700,7 +717,11 @@ public class MainActivity extends Activity {
         cardAbout.addView(createSectionTitle("Application Edition"));
 
         TextView tvEdition = new TextView(this);
-        tvEdition.setText("MissCall Assistant v1.0.2\n• 100% Free Lifetime Edition (No Subscription Required)\n• 100% Private On-Device Processing\n• Package: com.misscall.assistant");
+        tvEdition.setText("MissCall Assistant by VistaroAI v" + BuildConfig.VERSION_NAME
+            + "\n• 100% Free Lifetime Edition (No Subscription Required)"
+            + "\n• 100% Private On-Device Processing (Zero Cloud Sync)"
+            + "\n• Package: " + BuildConfig.APPLICATION_ID
+            + "\n• For any information, visit www.vistaroai.online");
         tvEdition.setTextSize(12);
         tvEdition.setTextColor(COLOR_TEXT_SECONDARY);
         tvEdition.setPadding(0, 4, 0, 12);
@@ -709,7 +730,7 @@ public class MainActivity extends Activity {
         Button btnPrivacy = createButton("View Privacy Policy & Disclosure", Color.parseColor("#F1F5F9"), COLOR_TEXT_PRIMARY);
         btnPrivacy.setOnClickListener(v -> {
             try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://missed-call-to-text.vercel.app/privacy")));
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.PRIVACY_POLICY_URL)));
             } catch (Exception ignored) {}
         });
         cardAbout.addView(btnPrivacy);
@@ -826,7 +847,7 @@ public class MainActivity extends Activity {
             tvBusinessGreeting.setText(bizName);
         }
         if (tvAvatarInitial != null && !bizName.isEmpty()) {
-            tvAvatarInitial.setText(bizName.substring(0, Math.min(2, bizName.length())).toUpperCase());
+            tvAvatarInitial.setText(bizName.substring(0, Math.min(2, bizName.length())).toUpperCase(Locale.ROOT));
         }
 
         if (tvHeaderStatusPill != null) {
@@ -879,7 +900,49 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void showProminentDisclosureDialog(final boolean userInitiated) {
+        if (checkAllPermissionsGranted()) {
+            Toast.makeText(this, "All required permissions are already granted!", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (prefs.getBoolean("prominent_disclosure_accepted", false) && userInitiated) {
+            requestPermissionsOrSettings();
+            return;
+        }
+
+        AlertDialog dialog = new AlertDialog.Builder(this)
+            .setTitle("Permissions & Privacy Disclosure")
+            .setMessage(
+                "To automatically reply to genuine missed calls on your behalf, MissCall Assistant requests:\n\n"
+                + "• Phone State & Call Log (READ_PHONE_STATE, READ_CALL_LOG): Used exclusively on-device to detect incoming missed calls and retrieve the caller's number when you miss a call.\n\n"
+                + "• Send SMS (SEND_SMS): Used exclusively to dispatch your configured auto-reply message from your chosen SIM.\n\n"
+                + "• Privacy Guarantee: Call logs and phone numbers are processed 100% locally on your device and are never uploaded, sold, or shared with any external server."
+            )
+            .setCancelable(false)
+            .setPositiveButton("Agree & Continue", (d, which) -> {
+                prefs.edit().putBoolean("prominent_disclosure_accepted", true).apply();
+                requestPermissionsOrSettings();
+            })
+            .setNegativeButton("Not Now", (d, which) -> {
+                disclosureDismissedThisSession = true;
+                Toast.makeText(this, "Auto-reply requires Call Log & SMS permissions. You can grant them anytime in Settings.", Toast.LENGTH_LONG).show();
+            })
+            .create();
+        AndroidSecurityManager.applyFlagSecure(dialog);
+        dialog.show();
+    }
+
     private void requestPermissionsOrSettings() {
+        List<String> missing = getMissingPermissions();
+
+        if (!missing.isEmpty()) {
+            requestPermissions(missing.toArray(new String[0]), PERMISSION_REQ_CODE);
+        } else {
+            Toast.makeText(this, "All required permissions are already granted!", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private List<String> getMissingPermissions() {
         List<String> missing = new ArrayList<>();
         if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) missing.add(Manifest.permission.READ_PHONE_STATE);
         if (checkSelfPermission(Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) missing.add(Manifest.permission.READ_CALL_LOG);
@@ -887,11 +950,40 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             missing.add(Manifest.permission.POST_NOTIFICATIONS);
         }
+        return missing;
+    }
 
-        if (!missing.isEmpty()) {
-            requestPermissions(missing.toArray(new String[0]), PERMISSION_REQ_CODE);
-        } else {
-            Toast.makeText(this, "All required permissions are already granted!", Toast.LENGTH_SHORT).show();
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != PERMISSION_REQ_CODE) return;
+
+        loadSimSlots();
+        updateDiagnosticsUI();
+        updateStatusHeader();
+
+        if (!checkAllPermissionsGranted()) {
+            boolean anyPermanentlyDenied = false;
+            for (String perm : new String[]{Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_CALL_LOG, Manifest.permission.SEND_SMS}) {
+                if (checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED && !shouldShowRequestPermissionRationale(perm)) {
+                    anyPermanentlyDenied = true;
+                    break;
+                }
+            }
+            if (anyPermanentlyDenied) {
+                AlertDialog settingsDialog = new AlertDialog.Builder(this)
+                    .setTitle("Permissions Required in Settings")
+                    .setMessage("Some required permissions were denied. Please allow Call Log, Phone, and SMS permissions in App Settings for missed-call auto-reply to work.")
+                    .setPositiveButton("Open App Settings", (d, w) -> {
+                        Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                        intent.setData(Uri.fromParts("package", getPackageName(), null));
+                        startActivity(intent);
+                    })
+                    .setNegativeButton("Cancel", null)
+                    .create();
+                AndroidSecurityManager.applyFlagSecure(settingsDialog);
+                settingsDialog.show();
+            }
         }
     }
 

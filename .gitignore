@@ -63,7 +63,11 @@ captures/
 # Keystore files
 *.jks
 *.keystore
+keystore.properties
 app/keystore/
+
+# JVM Heap Dumps
+*.hprof
 
 # External native build folder generated in Android Studio 2.2 and later
 .externalNativeBuild

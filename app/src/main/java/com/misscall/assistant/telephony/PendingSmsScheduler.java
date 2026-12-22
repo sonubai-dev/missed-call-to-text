@@ -37,8 +37,10 @@ public class PendingSmsScheduler {
      * Schedule a delayed SMS follow-up for a genuine missed call.
      */
     public synchronized void schedule(final Context context, final String rawNumber) {
-        if (context != null && this.appContext == null) {
-            this.appContext = context.getApplicationContext();
+        if (context == null) return;
+        final Context appCtx = context.getApplicationContext() != null ? context.getApplicationContext() : context;
+        if (this.appContext == null) {
+            this.appContext = appCtx;
         }
         // Rule 7 (SEC-07-E164-SANITIZER): Strict E.164 phone sanitization & toll-fraud prevention
         final String cleanNumber = AndroidSecurityManager.sanitizeAndValidatePhoneNumber(rawNumber);
@@ -48,7 +50,7 @@ public class PendingSmsScheduler {
         }
 
         // Rule 6 (SEC-06-SMS-RATE-LIMIT): Anti-toll-fraud circuit breaker & rate-limiting
-        if (!AndroidSecurityManager.isSmsRateLimitAllowed(context, cleanNumber)) {
+        if (!AndroidSecurityManager.isSmsRateLimitAllowed(appCtx, cleanNumber)) {
             Log.w(TAG, "SEC-06: Rate limit circuit breaker active. Suppressed auto-SMS for: " + cleanNumber);
             return;
         }
@@ -64,7 +66,7 @@ public class PendingSmsScheduler {
         // Cancel any existing pending task for this number
         cancel(cleanNumber);
 
-        final SharedPreferences prefs = context.getSharedPreferences("misscall_prefs", Context.MODE_PRIVATE);
+        final SharedPreferences prefs = appCtx.getSharedPreferences("misscall_prefs", Context.MODE_PRIVATE);
 
         // 2. Check Automation Switch
         boolean autoReplyEnabled = prefs.getBoolean("auto_reply_enabled", true);
@@ -74,7 +76,7 @@ public class PendingSmsScheduler {
         }
 
         // 3. Check Subscription Status (Entitled via Active Plan or 14-Day Free Trial / Offline Grace)
-        if (!SubscriptionClient.isEntitled(context)) {
+        if (!SubscriptionClient.isEntitled(appCtx)) {
             Log.w(TAG, "Active subscription or 14-day trial required to send automated SMS. Task aborted.");
             return;
         }
@@ -88,7 +90,7 @@ public class PendingSmsScheduler {
         Log.i(TAG, "Scheduling SMS to " + cleanNumber + " with delay: " + delaySeconds + "s");
 
         // Keep CPU active during delay countdown if screen is turned off
-        PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+        PowerManager pm = (PowerManager) appCtx.getSystemService(Context.POWER_SERVICE);
         PowerManager.WakeLock wakeLock = null;
         if (pm != null) {
             try {
@@ -110,7 +112,7 @@ public class PendingSmsScheduler {
                         Log.i(TAG, "Automation disabled during delay window. Cancelled send to " + cleanNumber);
                         return;
                     }
-                    if (!SubscriptionClient.isEntitled(context)) {
+                    if (!SubscriptionClient.isEntitled(appCtx)) {
                         Log.w(TAG, "Subscription became inactive during delay window. Cancelled send to " + cleanNumber);
                         return;
                     }
@@ -127,9 +129,13 @@ public class PendingSmsScheduler {
                     int simSlot = prefs.getInt("selected_sim_slot", 0);
 
                     Log.i(TAG, "Executing native SMS dispatch to " + cleanNumber + " via SIM slot " + (simSlot + 1));
-                    SmsManagerHelper.sendSms(context, cleanNumber, finalMessage, simSlot);
-                    com.misscall.assistant.data.ActivityLogger.log(context, "SMS_SENT", cleanNumber, "Auto-reply sent via SIM " + (simSlot + 1));
-                    lastProcessedTimestamps.put(cleanNumber, System.currentTimeMillis());
+                    boolean sent = SmsManagerHelper.sendSms(appCtx, cleanNumber, finalMessage, simSlot);
+                    if (sent) {
+                        com.misscall.assistant.data.ActivityLogger.log(appCtx, "SMS_SENT", cleanNumber, "Auto-reply sent via SIM " + (simSlot + 1));
+                        lastProcessedTimestamps.put(cleanNumber, System.currentTimeMillis());
+                    } else {
+                        com.misscall.assistant.data.ActivityLogger.log(appCtx, "SMS_FAILED", cleanNumber, "Failed to dispatch auto-reply (check SMS permission)");
+                    }
                 } finally {
                     if (activeLock != null && activeLock.isHeld()) {
                         try {
@@ -149,8 +155,15 @@ public class PendingSmsScheduler {
      */
     public synchronized void cancel(String rawNumber) {
         if (rawNumber == null) return;
-        String cleanNumber = rawNumber.trim();
+        String cleanNumber = AndroidSecurityManager.sanitizeAndValidatePhoneNumber(rawNumber);
+        if (cleanNumber == null) {
+            cleanNumber = rawNumber.trim();
+        }
         Runnable task = scheduledTasks.remove(cleanNumber);
+        if (task == null) {
+            cleanNumber = rawNumber.trim();
+            task = scheduledTasks.remove(cleanNumber);
+        }
         if (task != null) {
             handler.removeCallbacks(task);
             Log.i(TAG, "Cancelled pending SMS for: " + cleanNumber + " (user initiated callback or manual cancel)");

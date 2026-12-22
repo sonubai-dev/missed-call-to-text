@@ -3,33 +3,39 @@ package com.misscall.assistant.telephony;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.telephony.TelephonyManager;
 import android.util.Log;
 
 /**
  * Reliable BroadcastReceiver for phone state transitions.
- * Accurately distinguishes between answered calls and genuine missed calls,
- * drops unknown/private callers, and cancels scheduled follow-ups if the user
- * immediately calls back.
+ * Persists call state across process restarts so answered calls and genuine missed calls
+ * are accurately distinguished, drops unknown/private callers, and cancels scheduled
+ * follow-ups if the user immediately calls back.
  */
 public class PhoneCallReceiver extends BroadcastReceiver {
     private static final String TAG = "PhoneCallReceiver";
-
-    private static int lastState = TelephonyManager.CALL_STATE_IDLE;
-    private static boolean isIncoming = false;
-    private static boolean isAnswered = false;
-    private static String incomingNumber = "";
+    private static final String STATE_PREFS = "misscall_call_state";
+    private static final String KEY_LAST_STATE = "last_state";
+    private static final String KEY_IS_INCOMING = "is_incoming";
+    private static final String KEY_IS_ANSWERED = "is_answered";
+    private static final String KEY_INCOMING_NUMBER = "incoming_number";
 
     @Override
     public void onReceive(Context context, Intent intent) {
-        if (intent == null || intent.getAction() == null) return;
+        if (context == null || intent == null || intent.getAction() == null) return;
 
         if (TelephonyManager.ACTION_PHONE_STATE_CHANGED.equals(intent.getAction())) {
+            SharedPreferences statePrefs = context.getApplicationContext()
+                .getSharedPreferences(STATE_PREFS, Context.MODE_PRIVATE);
+
             String stateStr = intent.getStringExtra(TelephonyManager.EXTRA_STATE);
             String number = intent.getStringExtra(TelephonyManager.EXTRA_INCOMING_NUMBER);
+            String savedNumber = statePrefs.getString(KEY_INCOMING_NUMBER, "");
 
             if (number != null && !number.trim().isEmpty()) {
-                incomingNumber = number.trim();
+                savedNumber = number.trim();
+                statePrefs.edit().putString(KEY_INCOMING_NUMBER, savedNumber).apply();
             }
 
             int state = TelephonyManager.CALL_STATE_IDLE;
@@ -39,14 +45,19 @@ public class PhoneCallReceiver extends BroadcastReceiver {
                 state = TelephonyManager.CALL_STATE_OFFHOOK;
             }
 
-            onCallStateChanged(context, state, incomingNumber);
+            onCallStateChanged(context, statePrefs, state, savedNumber);
         }
     }
 
-    private void onCallStateChanged(Context context, int state, String number) {
+    private void onCallStateChanged(Context context, SharedPreferences statePrefs, int state, String number) {
+        int lastState = statePrefs.getInt(KEY_LAST_STATE, TelephonyManager.CALL_STATE_IDLE);
         if (lastState == state) {
             return;
         }
+
+        boolean isIncoming = statePrefs.getBoolean(KEY_IS_INCOMING, false);
+        boolean isAnswered = statePrefs.getBoolean(KEY_IS_ANSWERED, false);
+        String incomingNumber = statePrefs.getString(KEY_INCOMING_NUMBER, "");
 
         switch (state) {
             case TelephonyManager.CALL_STATE_RINGING:
@@ -55,16 +66,14 @@ public class PhoneCallReceiver extends BroadcastReceiver {
                 if (number != null && !number.isEmpty()) {
                     incomingNumber = number;
                 }
-                Log.d(TAG, "Incoming call ringing from: " + incomingNumber);
+                Log.d(TAG, "Incoming call ringing.");
                 break;
 
             case TelephonyManager.CALL_STATE_OFFHOOK:
                 if (lastState == TelephonyManager.CALL_STATE_RINGING) {
-                    // Call was answered by user
                     isAnswered = true;
                     Log.d(TAG, "Incoming call was answered. No missed call follow-up required.");
                 } else if (lastState == TelephonyManager.CALL_STATE_IDLE) {
-                    // Outgoing call started! If user is calling back, cancel any scheduled SMS
                     if (number != null && !number.isEmpty()) {
                         PendingSmsScheduler.getInstance().cancel(number);
                     }
@@ -72,9 +81,7 @@ public class PhoneCallReceiver extends BroadcastReceiver {
                 break;
 
             case TelephonyManager.CALL_STATE_IDLE:
-                // Call ended or finished ringing
                 if (lastState == TelephonyManager.CALL_STATE_RINGING && isIncoming && !isAnswered) {
-                    // Genuine missed call detected!
                     handleGenuineMissedCall(context, incomingNumber);
                 }
                 isIncoming = false;
@@ -83,7 +90,12 @@ public class PhoneCallReceiver extends BroadcastReceiver {
                 break;
         }
 
-        lastState = state;
+        statePrefs.edit()
+            .putInt(KEY_LAST_STATE, state)
+            .putBoolean(KEY_IS_INCOMING, isIncoming)
+            .putBoolean(KEY_IS_ANSWERED, isAnswered)
+            .putString(KEY_INCOMING_NUMBER, incomingNumber)
+            .apply();
     }
 
     private void handleGenuineMissedCall(Context context, String number) {
